@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KI-Bildgenerator</title>
+<style>
+:root{--bg:#f3f5f7;--card:#fff;--ink:#16202b;--mute:#5d6b79;--line:#d5dce3;--acc:#1f5fbf;--accink:#fff;--err:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#10161d;--card:#18212b;--ink:#e8eef4;--mute:#93a1af;--line:#2b3846;--acc:#6aa3f0;--accink:#0b1520;--err:#f2958e}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:860px;margin:0 auto;padding:24px 16px 48px}
+h1{font:600 28px/1.2 Georgia,serif;margin:0 0 4px}
+p.sub{margin:0 0 20px;color:var(--mute)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+label{display:block;font-size:13px;color:var(--mute);margin:0 0 4px}
+input,select,button,textarea{font:inherit;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:10px 12px;width:100%}
+textarea{resize:vertical;min-height:96px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:10px}
+button{cursor:pointer;width:auto}
+button.primary{background:var(--acc);color:var(--accink);border-color:var(--acc);font-weight:600}
+button:disabled{opacity:.5;cursor:wait}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.row{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;align-items:center}
+.chk{display:flex;gap:6px;align-items:center;font-size:14px;color:var(--mute)}
+.chk input{width:auto}
+#status{min-height:24px;color:var(--mute);margin:4px 0 12px}
+#status.err{color:var(--err)}
+#out{display:grid;gap:14px}
+figure{margin:0;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+figure img{width:100%;height:auto;display:block;border-radius:8px;background:var(--bg)}
+figcaption{font-size:13px;color:var(--mute);margin-top:8px}
+small{color:var(--mute)}
+</style>
+</head>
+<body>
+<main>
+<h1>KI-Bildgenerator</h1>
+<p class="sub">Beschreibe ein Bild, ein echtes Bildmodell (wie in ChatGPT) erzeugt es.</p>
+
+<div class="card">
+  <label for="key">OpenAI API-Key</label>
+  <input id="key" type="password" placeholder="sk-…" autocomplete="off">
+  <div class="row" style="margin-top:6px">
+    <label class="chk"><input type="checkbox" id="rem"> Key in diesem Browser merken</label>
+  </div>
+  <small>Der Key bleibt in deinem Browser und wird nur an api.openai.com gesendet. Teile diese Datei nicht mit eingetragenem Key.</small>
+</div>
+
+<form id="f" class="card">
+  <label for="p">Beschreibung (Prompt)</label>
+  <textarea id="p" required placeholder="z. B. Ein Fuchs im Herbstwald bei Sonnenaufgang, detailreiche Illustration, warmes Licht"></textarea>
+  <div class="grid">
+    <div><label for="model">Modell</label>
+      <select id="model">
+        <option value="chatgpt-image-latest">chatgpt-image-latest (wie ChatGPT)</option>
+        <option value="gpt-image-2">gpt-image-2</option>
+        <option value="gpt-image-1-mini">gpt-image-1-mini (günstig)</option>
+        <option value="custom">Eigener Modellname …</option>
+      </select></div>
+    <div><label for="size">Format</label>
+      <select id="size">
+        <option value="1024x1024">Quadrat 1024×1024</option>
+        <option value="1536x1024">Querformat 1536×1024</option>
+        <option value="1024x1536">Hochformat 1024×1536</option>
+        <option value="auto">Automatisch</option>
+      </select></div>
+    <div><label for="quality">Qualität</label>
+      <select id="quality">
+        <option value="high">Hoch</option>
+        <option value="medium">Mittel</option>
+        <option value="low">Niedrig (schnell)</option>
+        <option value="auto">Automatisch</option>
+      </select></div>
+  </div>
+  <div id="customWrap" style="display:none;margin-top:10px">
+    <label for="custom">Modellname</label>
+    <input id="custom" placeholder="z. B. gpt-image-2.5-sunburst">
+  </div>
+  <div class="row">
+    <button class="primary" id="go">Bild erzeugen</button>
+  </div>
+</form>
+
+<div id="status" role="status"></div>
+<div id="out"></div>
+
+<p><small>Die Bilder werden von einem KI-Modell erzeugt. Kosten entstehen über dein OpenAI-Konto. Je nach Konto muss die Organisation für Bildmodelle verifiziert sein.</small></p>
+</main>
+
+<script>
+const $=s=>document.querySelector(s);
+const st=$('#status');
+function say(t,err){st.textContent=t;st.classList.toggle('err',!!err)}
+
+/* Key laden/speichern (nur wenn gewünscht) */
+try{const k=localStorage.getItem('oa_key');if(k){$('#key').value=k;$('#rem').checked=true}}catch(e){}
+$('#model').addEventListener('change',()=>{$('#customWrap').style.display=$('#model').value==='custom'?'block':'none'});
+
+function mapError(status,msg){
+  if(status===401)return 'API-Key ungültig oder fehlt.';
+  if(status===403)return 'Zugriff verweigert. Eventuell muss deine Organisation bei OpenAI für Bildmodelle verifiziert werden.';
+  if(status===404)return 'Modell nicht gefunden. Wähle ein anderes Modell oder trage den aktuellen Namen unter „Eigener Modellname“ ein.';
+  if(status===429)return 'Zu viele Anfragen oder Guthaben aufgebraucht. Prüfe dein OpenAI-Konto.';
+  return msg||('Fehler '+status);
+}
+
+async function generate(){
+  const key=$('#key').value.trim(),prompt=$('#p').value.trim();
+  if(!key){say('Bitte zuerst deinen OpenAI API-Key eintragen.',true);return}
+  if(!prompt)return;
+  try{if($('#rem').checked)localStorage.setItem('oa_key',key);else localStorage.removeItem('oa_key')}catch(e){}
+  const model=$('#model').value==='custom'?($('#custom').value.trim()||'gpt-image-2'):$('#model').value;
+  const body={model,prompt,size:$('#size').value,quality:$('#quality').value,n:1};
+  $('#go').disabled=true;say('Bild wird erzeugt … das kann bis zu einer Minute dauern.');
+  const t0=Date.now();
+  try{
+    const r=await fetch('https://api.openai.com/v1/images/generations',{
+      method:'POST',
+      headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
+      body:JSON.stringify(body)
+    });
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(mapError(r.status,j.error&&j.error.message));
+    const d=j.data&&j.data[0];
+    if(!d)throw new Error('Keine Bilddaten erhalten.');
+    const src=d.b64_json?'data:image/png;base64,'+d.b64_json:d.url;
+    addResult(src,prompt,model,Math.round((Date.now()-t0)/1000));
+    say('Fertig.');
+  }catch(e){
+    say(e.message==='Failed to fetch'?'Netzwerkfehler. Prüfe deine Internetverbindung.':'Fehler: '+e.message,true);
+  }finally{$('#go').disabled=false}
+}
+
+function addResult(src,prompt,model,secs){
+  const fig=document.createElement('figure');
+  const img=document.createElement('img');img.src=src;img.alt=prompt;
+  const cap=document.createElement('figcaption');cap.textContent=prompt+' · '+model+' · '+secs+' s';
+  const row=document.createElement('div');row.className='row';
+  const dl=document.createElement('button');dl.textContent='Als PNG speichern';
+  dl.onclick=()=>{
+    const a=document.createElement('a');
+    a.download=(prompt.slice(0,40).trim().replace(/[^\wäöüß-]+/gi,'-')||'bild')+'.png';
+    a.href=src;a.target='_blank';a.click();
+  };
+  const again=document.createElement('button');again.textContent='Prompt übernehmen';
+  again.onclick=()=>{$('#p').value=prompt;$('#p').focus();window.scrollTo({top:0,behavior:'smooth'})};
+  row.append(dl,again);
+  fig.append(img,cap,row);
+  $('#out').prepend(fig);
+}
+
+$('#f').addEventListener('submit',e=>{e.preventDefault();generate()});
+</script>
+</body>
+</html>
